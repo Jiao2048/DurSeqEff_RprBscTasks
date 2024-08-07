@@ -1,0 +1,602 @@
+---
+title: "psychometricFitting"
+author: "Jiao Wu"
+date: "2024-08-05"
+output: html_document:
+    df_print: paged
+    number_sections: true
+  pdf_document: 
+    number_sections: true
+    latex_engine: xelatex
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r include=FALSE}
+# load packages
+library(tidyverse)
+library(knitr)
+library(quickpsy)
+library(ez)
+library(ggplot2)
+library(ggsignif)
+library(PairedData)
+library(cowplot)
+library(effsize)
+library(dplyr)
+library(gtools)
+library(lsr)
+
+```
+
+```{r}
+# load data
+dataExp1 = read.csv(paste0("../data/data_exp1.csv")) %>% filter(valid == 1)
+dataExp1
+
+# data preparation
+dataExp1_Jdg = filter(dataExp1, (preTask==2 & preRP>0 & RP>0) | (preTask==1 & RP>0))
+dataExp1_Jdg$RP = dataExp1_Jdg$RP - 1
+dataExp1_Jdg$preRpGrp[dataExp1_Jdg$preRP == 0] <- dataExp1_Jdg$preRprGrp[dataExp1_Jdg$preRP == 0]
+dataExp1_Jdg$preRpGrp[dataExp1_Jdg$preRP == 1] <- 'short response'
+dataExp1_Jdg$preRpGrp[dataExp1_Jdg$preRP == 2] <- 'long response'
+dataExp1_Jdg$preRpGrp = as.factor(dataExp1_Jdg$preRpGrp)
+dataExp1_Jdg$preDurGrp = as.factor(dataExp1_Jdg$preDurGrp)
+dataExp1_Jdg$preTask = as.factor(dataExp1_Jdg$preTask)
+dataExp1_Jdg
+```
+
+# Proportion of Long (pL): short vs long pre-repponse, 
+#                          short vs long pre-duration
+```{r}
+# (1) analyze pL on pre-response
+exp1_preRsp_par = dataExp1_Jdg %>% 
+  group_by(preTask, preRpGrp, curDur, nPar) %>%
+  summarise(mRP_par = mean(RP), .groups = 'drop') 
+exp1_preRsp_all = exp1_preRsp_par %>% 
+  group_by(preTask, preRpGrp, curDur) %>%
+  summarise(n = n(), mRP = mean(mRP_par),
+            seRP = sd(mRP_par)/sqrt(n-1), .groups = 'drop')
+exp1_preRsp_all
+
+## filter par.20 due to negative PSE on JJ short-response
+exp1_preRsp_par_valid = dataExp1_Jdg %>% filter(preTask==1 | (preTask==2 & nPar!=20)) %>% 
+  group_by(preTask, preRpGrp, curDur, nPar) %>%
+  summarise(mRP_par = mean(RP), .groups = 'drop') 
+exp1_preRsp_valid = exp1_preRsp_par_valid %>% 
+  group_by(preTask, preRpGrp, curDur) %>%
+  summarise(n = n(), mRP = mean(mRP_par),
+            seRP = sd(mRP_par)/sqrt(n-1), .groups = 'drop')
+exp1_preRsp_valid
+
+
+# (2) analyze pL on pre-duration
+exp1_preDur_par = dataExp1_Jdg %>% 
+  group_by(preTask, preDurGrp, curDur, nPar) %>%
+  summarise(mRP_par = mean(RP), .groups = 'drop') 
+exp1_preDur_all = exp1_preDur_par %>% 
+  group_by(preTask, preDurGrp, curDur) %>%
+  summarise(n = n(), mRP = mean(mRP_par),
+            seRP = sd(mRP_par)/sqrt(n-1), .groups = 'drop')
+exp1_preDur_all
+
+```
+
+
+# plot pL
+```{r}
+# (1) JJ trials: analyze pre-response on pL
+# plot_exp1_JJ_preRP <- ggplot(exp1_preRsp_all %>% filter(preTask==2),
+#                         aes(x=curDur, y=mRP, group=preRpGrp, color = preRpGrp))+
+#   geom_line() + geom_point() +
+#   geom_errorbar(aes(ymin=mRP-seRP, ymax=mRP+seRP), width=20) +
+#   labs(x="Current Durations (ms)", y="Proportion of 'long' responses") +
+#   scale_x_continuous(breaks = c(500, 610, 740, 910, 1100, 1340, 1640, 2000)) +
+#   scale_color_manual(values = c('darkgrey','black'), breaks = c("short response","long response"),
+#                      labels = c("previous short response","previous long response")) +
+#   ggtitle('pre-response on pL (JJ trials)') +
+#   theme_classic() +
+#   theme(legend.position = c(0.75, 0.35), legend.title = element_blank()) +
+#   theme(panel.grid.major=element_line(colour=NA)) +
+#   theme(plot.margin=margin(r=1.0,unit="cm")) +
+#   theme(axis.text.y = element_text(size=12,colour = "black"),
+#         axis.text.x   = element_text(size=12, colour = "black"),
+#         axis.title.y  = element_text(size=12, colour = "black"),
+#         axis.title.x  = element_text(size=12, colour = "black"),
+#         panel.background = element_blank(),
+#         panel.grid.major = element_blank(),
+#         panel.grid.minor = element_blank(),
+#         axis.line = element_line(colour = "black"),
+#         legend.text = element_text(size=12),
+#         plot.title = element_text(hjust = 0.5),
+#         aspect.ratio = 1)
+# plot_exp1_JJ_preRP
+
+plot_exp1_JJ_preRP_valid <- ggplot(exp1_preRsp_valid %>% filter(preTask==2),
+                              aes(x=curDur, y=mRP, group=preRpGrp, color = preRpGrp))+
+  geom_line() + geom_point() + geom_hline(yintercept=0.5, linetype=2) +
+  geom_errorbar(aes(ymin=mRP-seRP, ymax=mRP+seRP), width=20) +
+  labs(x="Current Durations (ms)", y="Proportion of 'long' responses") +
+  scale_x_continuous(breaks = c(500, 610, 740, 910, 1100, 1340, 1640, 2000)) +
+  scale_color_manual(values = c('darkgrey','black'), breaks = c("short response","long response"),
+                     labels = c("previous short response","previous long response")) +
+  ggtitle('pre-response on pL (JJ trials) [without par.20]')+
+  theme_classic() +
+  theme(legend.position = c(0.75, 0.35), legend.title = element_blank()) +
+  theme(panel.grid.major=element_line(colour=NA)) +
+  theme(plot.margin=margin(r=1.0,unit="cm")) +
+  theme(axis.text.y = element_text(size=12,colour = "black"),
+        axis.text.x   = element_text(size=12, colour = "black"),
+        axis.title.y  = element_text(size=12, colour = "black"),
+        axis.title.x  = element_text(size=12, colour = "black"),
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        plot.title = element_text(hjust = 0.5),
+        legend.text = element_text(size=12),
+        aspect.ratio = 1)
+plot_exp1_JJ_preRP_valid
+
+# (2) RJ trials: analyze pre-response on pL
+plot_exp1_RJ_preRP <- ggplot(exp1_preRsp_all %>% filter(preTask==1),
+                        aes(x=curDur, y=mRP, group=preRpGrp, color = preRpGrp))+
+  geom_line() + geom_point() + geom_hline(yintercept=0.5, linetype=2) +
+  geom_errorbar(aes(ymin=mRP-seRP, ymax=mRP+seRP), width=20) +
+  labs(x="Current Durations (ms)", y="Proportion of 'long' responses") +
+  scale_x_continuous(breaks = c(500, 610, 740, 910, 1100, 1340, 1640, 2000)) +
+  scale_color_manual(values = c('darkgrey','black'), breaks = c("short response","long response"),
+                     labels = c("previous short response","previous long response")) +
+  ggtitle('pre-response on pL (RJ trials)') +
+  theme_classic() +
+  theme(legend.position = c(0.75, 0.35), legend.title = element_blank()) +
+  theme(panel.grid.major=element_line(colour=NA)) +
+  theme(plot.margin=margin(r=1.0,unit="cm")) +
+  theme(axis.text.y = element_text(size=12,colour = "black"),
+        axis.text.x   = element_text(size=12, colour = "black"),
+        axis.title.y  = element_text(size=12, colour = "black"),
+        axis.title.x  = element_text(size=12, colour = "black"),
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        legend.text = element_text(size=12),
+        plot.title = element_text(hjust = 0.5),
+        aspect.ratio = 1)
+plot_exp1_RJ_preRP
+
+
+# =========================
+# (3) JJ trials: analyze pre-response on pL
+plot_exp1_JJ_preDur <- ggplot(exp1_preDur_all %>% filter(preTask==2),
+                        aes(x=curDur, y=mRP, group=preDurGrp, color = preDurGrp))+
+  geom_line() + geom_point() + geom_hline(yintercept=0.5, linetype=2) +
+  geom_errorbar(aes(ymin=mRP-seRP, ymax=mRP+seRP), width=20) +
+  labs(x="Current Durations (ms)", y="Proportion of 'long' responses") +
+  scale_x_continuous(breaks = c(500, 610, 740, 910, 1100, 1340, 1640, 2000)) +
+  scale_color_manual(values = c('darkgrey','black'), breaks = c("short","long"),
+                     labels = c("previous short duration","previous long duration")) +
+  ggtitle('pre-duration on pL (JJ trials)') +
+  theme_classic() +
+  theme(legend.position = c(0.75, 0.35), legend.title = element_blank()) +
+  theme(panel.grid.major=element_line(colour=NA)) +
+  theme(plot.margin=margin(r=1.0,unit="cm")) +
+  theme(axis.text.y = element_text(size=12,colour = "black"),
+        axis.text.x   = element_text(size=12, colour = "black"),
+        axis.title.y  = element_text(size=12, colour = "black"),
+        axis.title.x  = element_text(size=12, colour = "black"),
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        legend.text = element_text(size=12),
+        plot.title = element_text(hjust = 0.5),
+        aspect.ratio = 1)
+plot_exp1_JJ_preDur
+
+# (4) RJ trials: analyze pre-duration on pL
+plot_exp1_RJ_preDur <- ggplot(exp1_preDur_all %>% filter(preTask==1),
+                        aes(x=curDur, y=mRP, group=preDurGrp, color = preDurGrp))+
+  geom_line() + geom_point() + geom_hline(yintercept=0.5, linetype=2) +
+  geom_errorbar(aes(ymin=mRP-seRP, ymax=mRP+seRP), width=20) +
+  labs(x="Current Durations (ms)", y="Proportion of 'long' responses") +
+  scale_x_continuous(breaks = c(500, 610, 740, 910, 1100, 1340, 1640, 2000)) +
+  scale_color_manual(values = c('darkgrey','black'), breaks = c("short","long"),
+                     labels = c("previous short duration","previous long duration")) +
+  ggtitle('pre-duration on pL (RJ trials)') +
+  theme_classic() +
+  theme(legend.position = c(0.75, 0.35), legend.title = element_blank()) +
+  theme(panel.grid.major=element_line(colour=NA)) +
+  theme(plot.margin=margin(r=1.0,unit="cm")) +
+  theme(axis.text.y = element_text(size=12,colour = "black"),
+        axis.text.x   = element_text(size=12, colour = "black"),
+        axis.title.y  = element_text(size=12, colour = "black"),
+        axis.title.x  = element_text(size=12, colour = "black"),
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        legend.text = element_text(size=12),
+        plot.title = element_text(hjust = 0.5),
+        aspect.ratio = 1)
+plot_exp1_RJ_preDur
+
+```
+
+
+# fitting psychometric function
+```{r}
+# pre-response JJ
+fits_exp1_JJpreRP_par = quickpsy(dataExp1_Jdg %>% filter(preTask==2), x = curDur, k = RP, 
+                                 prob = .5, fun = logistic_fun, grouping = .(preRpGrp, nPar))
+fits_exp1_JJpreRP_par
+
+# pre-response RJ
+fits_exp1_RJpreRP_par = quickpsy(dataExp1_Jdg %>% filter(preTask==1), x = curDur, k = RP, 
+                                 prob = .5, fun = logistic_fun, grouping = .(preRpGrp, nPar))
+fits_exp1_RJpreRP_par
+
+# ====================
+# pre-duration JJ
+fits_exp1_JJpreDur_par = quickpsy(dataExp1_Jdg %>% filter(preTask==2), x = curDur, k = RP, 
+                                 prob = .5, fun = logistic_fun, grouping = .(preDurGrp, nPar))
+fits_exp1_JJpreDur_par
+# pre-duration RJ
+fits_exp1_RJpreDur_par = quickpsy(dataExp1_Jdg %>% filter(preTask==1), x = curDur, k = RP, 
+                                 prob = .5, fun = logistic_fun, grouping = .(preDurGrp, nPar))
+fits_exp1_RJpreDur_par
+```
+
+
+# plot fitting curves for each participant
+```{r}
+# pre-response JJ
+plot(fits_exp1_JJpreRP_par, color = preRpGrp) + labs(y = "Proportion of Long") +
+  scale_x_continuous(name = "Durations", limits=c(500, 2000)) + theme_minimal()
+
+# pre-response RJ
+plot(fits_exp1_RJpreRP_par, color = preRpGrp) + labs(y = "Proportion of Long") +
+  scale_x_continuous(name = "Durations", limits=c(500, 2000)) + theme_minimal()
+
+# ====================
+# pre-duration JJ
+plot(fits_exp1_JJpreDur_par, color = preDurGrp) + labs(y = "Proportion of Long") +
+  scale_x_continuous(name = "Durations", limits=c(500, 2000)) + theme_minimal()
+
+# pre-duration RJ
+plot(fits_exp1_RJpreDur_par, color = preDurGrp) + labs(y = "Proportion of Long") +
+  scale_x_continuous(name = "Durations", limits=c(500, 2000)) + theme_minimal()
+
+```
+
+
+# get pse, jnd, and slope
+```{r}
+# pre-response JJ
+para_exp1_JJpreRP_par <- fits_exp1_JJpreRP_par$par %>% 
+  dplyr::select(preRpGrp, nPar, parn, par) %>%
+  pivot_wider(names_from = parn, values_from = par) %>% 
+  mutate(jnd = log(3)/p2)
+para_exp1_JJpreRP_par$pse <- para_exp1_JJpreRP_par$p1
+para_exp1_JJpreRP_par$p1 <-  NULL
+para_exp1_JJpreRP_par$p2 <-  NULL
+para_exp1_JJpreRP_par
+
+# pre-response RJ
+para_exp1_RJpreRP_par <- fits_exp1_RJpreRP_par$par %>% 
+  dplyr::select(preRpGrp, nPar, parn, par) %>%
+  pivot_wider(names_from = parn, values_from = par) %>% 
+  mutate(jnd = log(3)/p2)
+para_exp1_RJpreRP_par$pse <- para_exp1_RJpreRP_par$p1
+para_exp1_RJpreRP_par$p1 <-  NULL
+para_exp1_RJpreRP_par$p2 <-  NULL
+para_exp1_RJpreRP_par
+
+# ====================
+# pre-duration JJ
+para_exp1_JJpreDur_par <- fits_exp1_JJpreDur_par$par %>% 
+  dplyr::select(preDurGrp, nPar, parn, par) %>%
+  pivot_wider(names_from = parn, values_from = par) %>% 
+  mutate(jnd = log(3)/p2)
+para_exp1_JJpreDur_par$pse <- para_exp1_JJpreDur_par$p1
+para_exp1_JJpreDur_par$p1 <-  NULL
+para_exp1_JJpreDur_par$p2 <-  NULL
+para_exp1_JJpreDur_par
+
+# pre-duration RJ
+para_exp1_RJpreDur_par <- fits_exp1_RJpreDur_par$par %>% 
+  dplyr::select(preDurGrp, nPar, parn, par) %>%
+  pivot_wider(names_from = parn, values_from = par) %>% 
+  mutate(jnd = log(3)/p2)
+para_exp1_RJpreDur_par$pse <- para_exp1_RJpreDur_par$p1
+para_exp1_RJpreDur_par$p1 <-  NULL
+para_exp1_RJpreDur_par$p2 <-  NULL
+para_exp1_RJpreDur_par
+
+```
+
+
+# statistical significance
+```{r}
+# pre-response JJ
+para_exp1_JJpreRP_par = filter(para_exp1_JJpreRP_par, nPar!=20) # filter par #20
+Anova_exp1_pse1 <- ezANOVA(data = para_exp1_JJpreRP_par, 
+                          dv= pse, wid=nPar, within=.(preRpGrp))
+Anova_exp1_pse1
+
+# pre-response RJ
+Anova_exp1_pse2 <- ezANOVA(data = para_exp1_RJpreRP_par, 
+                          dv= pse, wid=nPar, within=.(preRpGrp))
+Anova_exp1_pse2
+
+# ====================
+# pre-duration JJ
+Anova_exp1_pse3 <- ezANOVA(data = para_exp1_JJpreDur_par, 
+                          dv= pse, wid=nPar, within=.(preDurGrp))
+Anova_exp1_pse3
+
+# pre-duration RJ
+para_exp1_RJpreDur_par = filter(para_exp1_RJpreDur_par, nPar!=22) # filter par #22
+Anova_exp1_pse4 <- ezANOVA(data = para_exp1_RJpreDur_par, 
+                          dv= pse, wid=nPar, within=.(preDurGrp))
+Anova_exp1_pse4
+
+```
+
+
+## save statistics
+```{r}
+# parameters: PSE, JND
+# pre-response JJ
+exp1_JJpreRP_pse <- para_exp1_JJpreRP_par %>% 
+  unite(pse.jnd, pse, jnd) %>%
+  spread(preRpGrp, pse.jnd) %>%
+  separate(`short response`, c("S_pse", "S_jnd"), sep = "_") %>%
+  separate(`long response`, c("L_pse", "L_jnd"), sep = "_")
+exp1_JJpreRP_pse
+
+# pre-response RJ
+exp1_RJpreRP_pse <- para_exp1_RJpreRP_par %>% 
+  unite(pse.jnd, pse, jnd) %>%
+  spread(preRpGrp, pse.jnd) %>%
+  separate(`short response`, c("S_pse", "S_jnd"), sep = "_") %>%
+  separate(`long response`, c("L_pse", "L_jnd"), sep = "_")
+exp1_RJpreRP_pse
+
+# ====================
+# pre-duration JJ
+exp1_JJpreDur_pse <- para_exp1_JJpreDur_par %>% 
+  unite(pse.jnd, pse, jnd) %>%
+  spread(preDurGrp, pse.jnd) %>%
+  separate(`short`, c("S_pse", "S_jnd"), sep = "_") %>%
+  separate(`long`, c("L_pse", "L_jnd"), sep = "_")
+exp1_JJpreDur_pse
+
+# pre-duration RJ
+exp1_RJpreDur_pse <- para_exp1_RJpreDur_par %>% 
+  unite(pse.jnd, pse, jnd) %>%
+  spread(preDurGrp, pse.jnd) %>%
+  separate(`short`, c("S_pse", "S_jnd"), sep = "_") %>%
+  separate(`long`, c("L_pse", "L_jnd"), sep = "_")
+exp1_RJpreDur_pse
+
+# write.csv(exp1_JJpreRP_pse, file = "../stats/exp1_psejnd_JJpreRP.csv")
+# write.csv(exp1_RJpreRP_pse, file = "../stats/exp1_psejnd_RJpreRP.csv")
+# write.csv(exp1_JJpreDur_pse, file = "../stats/exp1_psejnd_JJpreDur.csv")
+# write.csv(exp1_RJpreDur_pse, file = "../stats/exp1_psejnd_RJpreDur.csv")
+```
+
+
+#=====================================================
+# visualization
+# fit psychometric curve across participants
+```{r}
+# pre-response JJ
+fits_exp1_JJpreRP_all = quickpsy(dataExp1_Jdg %>% filter(preTask==2 & nPar!=20), x = curDur, k = RP, 
+                                 prob = .5, fun = logistic_fun, grouping = .(preRpGrp))
+fits_exp1_JJpreRP_all
+
+# pre-response RJ
+fits_exp1_RJpreRP_all = quickpsy(dataExp1_Jdg %>% filter(preTask==1), x = curDur, k = RP, 
+                                 prob = .5, fun = logistic_fun, grouping = .(preRpGrp))
+fits_exp1_RJpreRP_all
+
+# ====================
+# pre-duration JJ
+fits_exp1_JJpreDur_all = quickpsy(dataExp1_Jdg %>% filter(preTask==2), x = curDur, k = RP, 
+                                 prob = .5, fun = logistic_fun, grouping = .(preDurGrp))
+fits_exp1_JJpreDur_all
+
+# pre-duration RJ
+fits_exp1_RJpreDur_all = quickpsy(dataExp1_Jdg %>% filter(preTask==1 & nPar!=22), x = curDur, k = RP, 
+                                 prob = .5, fun = logistic_fun, grouping = .(preDurGrp))
+fits_exp1_RJpreDur_all
+
+# check fitting quality
+aic(fits_exp1_JJpreRP_all)
+aic(fits_exp1_RJpreRP_all)
+aic(fits_exp1_JJpreDur_all)
+aic(fits_exp1_RJpreDur_all)
+ypred(fits_exp1_JJpreRP_all)
+ypred(fits_exp1_RJpreRP_all)
+ypred(fits_exp1_JJpreDur_all)
+ypred(fits_exp1_RJpreDur_all)
+
+```
+
+
+```{r}
+# pre-response JJ
+plot_exp1_JJpreRP_fits <- plot(fits_exp1_JJpreRP_all) +
+  labs(x = "Current Durations (ms)", y = "Proportion of 'long' responses") +
+  coord_cartesian(ylim = c(0,1)) +
+  scale_x_continuous(breaks = c(500, 610, 740, 910, 1100, 1340, 1640, 2000)) +
+  scale_color_manual(values = c('darkgrey','black'),
+                     breaks = c("short response","long response"),
+                     labels = c("previous short response","previous long response")) + 
+  ggtitle('pre-response on pL (JJ trials)') +
+  theme_classic() +
+  theme(legend.position = c(0.75, 0.25), legend.title = element_blank()) +
+  theme(panel.grid.major = element_line(colour=NA))+
+  theme(plot.margin = margin(r=0.8,unit="cm")) +
+  theme(axis.text.y = element_text(size=12,colour = "black"),
+        axis.text.x   = element_text(size=12, colour = "black"),
+        axis.title.y  = element_text(size=12, colour = "black"),
+        axis.title.x  = element_text(size=12, colour = "black"),
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        legend.text = element_text(size=12),
+        plot.title = element_text(hjust = 0.5),
+        aspect.ratio = 1)
+plot_exp1_JJpreRP_fits
+
+# pre-response RJ
+plot_exp1_RJpreRP_fits <- plot(fits_exp1_RJpreRP_all) +
+  labs(x = "Current Durations (ms)", y = "Proportion of 'long' responses") +
+  coord_cartesian(ylim = c(0,1)) +
+  scale_x_continuous(breaks = c(500, 610, 740, 910, 1100, 1340, 1640, 2000)) +
+  scale_color_manual(values = c('darkgrey','black'),
+                     breaks = c("short response","long response"),
+                     labels = c("previous short response","previous long response")) + 
+  ggtitle('pre-response on pL (RJ trials)') +
+  theme_classic() +
+  theme(legend.position = c(0.75, 0.25), legend.title = element_blank()) +
+  theme(panel.grid.major = element_line(colour=NA))+
+  theme(plot.margin = margin(r=0.8,unit="cm")) +
+  theme(axis.text.y = element_text(size=12,colour = "black"),
+        axis.text.x   = element_text(size=12, colour = "black"),
+        axis.title.y  = element_text(size=12, colour = "black"),
+        axis.title.x  = element_text(size=12, colour = "black"),
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        legend.text = element_text(size=12),
+        plot.title = element_text(hjust = 0.5),
+        aspect.ratio = 1)
+plot_exp1_RJpreRP_fits
+
+# ====================
+# pre-duration JJ
+plot_exp1_JJpreDur_fits <- plot(fits_exp1_JJpreDur_all) +
+  labs(x = "Current Durations (ms)", y = "Proportion of 'long' responses") +
+  coord_cartesian(ylim = c(0,1)) +
+  scale_x_continuous(breaks = c(500, 610, 740, 910, 1100, 1340, 1640, 2000)) +
+  scale_color_manual(values = c('darkgrey','black'),
+                     breaks = c("short","long"),
+                     labels = c("previous short response","previous long response")) + 
+  ggtitle('pre-duration on pL (JJ trials)') +
+  theme_classic() +
+  theme(legend.position = c(0.75, 0.25), legend.title = element_blank()) +
+  theme(panel.grid.major = element_line(colour=NA))+
+  theme(plot.margin = margin(r=0.8,unit="cm")) +
+  theme(axis.text.y = element_text(size=12,colour = "black"),
+        axis.text.x   = element_text(size=12, colour = "black"),
+        axis.title.y  = element_text(size=12, colour = "black"),
+        axis.title.x  = element_text(size=12, colour = "black"),
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        legend.text = element_text(size=12),
+        plot.title = element_text(hjust = 0.5),
+        aspect.ratio = 1)
+plot_exp1_JJpreDur_fits
+
+
+# pre-duration RJ
+plot_exp1_RJpreDur_fits <- plot(fits_exp1_RJpreDur_all) +
+  labs(x = "Current Durations (ms)", y = "Proportion of 'long' responses") +
+  coord_cartesian(ylim = c(0,1)) +
+  scale_x_continuous(breaks = c(500, 610, 740, 910, 1100, 1340, 1640, 2000)) +
+  scale_color_manual(values = c('darkgrey','black'),
+                     breaks = c("short","long"),
+                     labels = c("previous short response","previous long response")) + 
+  ggtitle('pre-response on pL (RJ trials)') +
+  theme_classic() +
+  theme(legend.position = c(0.75, 0.25), legend.title = element_blank()) +
+  theme(panel.grid.major = element_line(colour=NA))+
+  theme(plot.margin = margin(r=0.8,unit="cm")) +
+  theme(axis.text.y = element_text(size=12,colour = "black"),
+        axis.text.x   = element_text(size=12, colour = "black"),
+        axis.title.y  = element_text(size=12, colour = "black"),
+        axis.title.x  = element_text(size=12, colour = "black"),
+        panel.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.line = element_line(colour = "black"),
+        legend.text = element_text(size=12),
+        plot.title = element_text(hjust = 0.5),
+        aspect.ratio = 1)
+plot_exp1_RJpreDur_fits
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+
+
+
+
+
+
+
