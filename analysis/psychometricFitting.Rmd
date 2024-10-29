@@ -268,10 +268,10 @@ fits_JJpreRsp_cdf
 plot(fits_JJpreRsp_cdf, color = preRspGrp) + labs(y = "Proportion of Long") +
   scale_x_continuous(name = "Durations", limits=c(500, 2000)) + theme_minimal()
 
-# # pre-response RJ
-# plot(fits_exp1_RJpreRP_par, color = preRpGrp) + labs(y = "Proportion of Long") +
-#   scale_x_continuous(name = "Durations", limits=c(500, 2000)) + theme_minimal()
-# 
+# pre-response RJ
+plot(fits_RJpreRsp_cdf, color = preRspGrp) + labs(y = "Proportion of Long") +
+  scale_x_continuous(name = "Durations", limits=c(500, 2000)) + theme_minimal()
+
 # # ====================
 # # pre-duration JJ
 # plot(fits_exp1_JJpreDur_par, color = preDurGrp) + labs(y = "Proportion of Long") +
