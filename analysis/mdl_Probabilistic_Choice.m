@@ -24,16 +24,16 @@ writetable(tbl_coefs_all, ['../stats/mdl_coefs_all_1back.csv']);
 data_JJ = T(T.preTask==2,:);
 data_JJ.nmlCurDur = log(data_JJ.curDur)./rms(log(data_JJ.curDur));
 data_JJ.nmlPreDur = log(data_JJ.preDur)./rms(log(data_JJ.preDur));
-data_lgr_JJ = data_JJ(:, {'nPar','nmlCurDur','RP','nmlPreDur','preRP'});
-tbl_coefs_JJ = LogRegression(data_lgr_JJ, {'gnlBias','nmlCurDur','preDur','preRP'});
+data_lgr_JJ = data_JJ(:, {'nPar','nmlCurDur','RP','nmlPreDur'}); %  ,'preRP'
+tbl_coefs_JJ = LogRegression(data_lgr_JJ, {'gnlBias','nmlCurDur','preDur'}); %   ,'preRP'
 writetable(tbl_coefs_JJ, '../stats/mdl_coefs_JJ_1back.csv');
 
 % preBias
 data_RJ = T(T.preTask==1,:);
 data_RJ.nmlCurDur = log(data_RJ.curDur)./rms(log(data_RJ.curDur));
 data_RJ.nmlPreDur = log(data_RJ.preDur)./rms(log(data_RJ.preDur));
-data_lgr_RJ = data_RJ(:, {'nPar','nmlCurDur','RP','nmlPreDur','preBias'});
-tbl_coefs_RJ = LogRegression(data_lgr_RJ, {'gnlBias','nmlCurDur','preDur','preBias'});
+data_lgr_RJ = data_RJ(:, {'nPar','nmlCurDur','RP','nmlPreDur'}); % ,'preDevGrp'
+tbl_coefs_RJ = LogRegression(data_lgr_RJ, {'gnlBias','nmlCurDur','preDur'}); % ,'preBias'
 writetable(tbl_coefs_RJ, '../stats/mdl_coefs_RJ_1back.csv');
 
 % preBias is pos. or neg.
