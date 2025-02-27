@@ -1,0 +1,207 @@
+---
+title: "model_SeqEff_crsTask_shuffle"
+author: "Jiao Wu"
+date: "2025-02-04"
+description: "random shuffling validation for cross-task-type Serial dependence in timing"
+output: pdf_document:
+    number_sections: true
+    latex_engine: xelatex
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# load packages and prepare data
+```{r load packages, include=FALSE}
+library(dplyr)
+library(tidyverse)
+library(lme4)
+library(lmerTest)
+library(rstatix)
+library(psycholing) # for comparison across lme models
+library(pracma)
+
+```
+
+
+```{r functions, include=FALSE}
+# create a random index of nT
+shuffleData <- function(df){
+  # randomize nT for each participant
+  matSize = length(df$curDur)
+  repSize = length(unique(df$nB)) * length(unique(df$nPar))
+  nT = length(unique(df$nT))
+  nPar = length(unique(df$nPar))
+  NT = length(unique(df$nT)) * length(unique(df$nB))
+  rnd_idx <- array(numeric(),c(matSize,1,0))
+  for (i in 1:nPar) {  # repSize
+    rnd_idx <- c(rnd_idx,sample(1:NT, NT)) # nT
+  }
+  df$rnd_nT = matrix(rnd_idx, nrow = matSize, ncol= 1)
+  # df <- df[order(df$nPar, df$nB, df$rnd_nT),]
+  df <- df[order(df$nPar, df$rnd_nT),]
+  
+  # data cleaning
+  df$valid = 1
+  df[which((df$curRpr>0 & df$curRpr<=50)|df$curRpr>=5000),"valid"] = 0 #
+  df[which(df$RP==-1),"valid"] = 0
+  # print(paste0("invalid: ", round((1- mean(df$valid))*100,4), "%"))
+  
+  # get parameters from previous n-1 trial
+  df['crrFlg'] <- as.logical(repmat(c(0, matrix(1,nT-1)),1,repSize))
+  df['preFlg'] <- as.logical(repmat(c(matrix(1,nT-1), 0),1,repSize))
+  df[which(df$crrFlg),'preTask'] = df[which(df$preFlg),'curTask']
+  df[which(df$crrFlg),'preDur'] = df[which(df$preFlg),'curDur']
+  df[which(df$crrFlg),'preBias'] = df[which(df$preFlg),'curBias']
+  df[which(df$crrFlg),'preRP'] = df[which(df$preFlg),'RP']
+  mRpr_par <- dplyr::group_by(df, nPar) %>% dplyr::summarize(mBias = mean(curRpr))
+  df <- right_join(df, mRpr_par, by="nPar")
+  df[which(df$curTask==1 & df$curRpr < df$mBias),'respGrp'] = 1
+  df[which(df$curTask==1 & df$curRpr > df$mBias),'respGrp'] = 2
+  df[which(df$curTask==2),'respGrp'] = df[which(df$curTask==2),'RP']
+  df[which(df$crrFlg),'preRespGrp'] = df[which(df$preFlg),'respGrp']
+  
+  return(df)
+}
+
+prepRepData <- function(df){
+  # prepare data for reproduction task
+  repData = df %>% filter(valid==1 & curTask==1 & !is.na(preTask) & preRP != -1)
+  repData[which(repData$preTask==1),"preTask"] = "1Rpr"
+  repData[which(repData$preTask==2),"preTask"] = "2Bsc"
+  repData$preTask <- as.factor(repData$preTask)
+  repData$curDur = repData$curDur / 1000
+  repData$preDur = repData$preDur / 1000
+  repData$curBias = repData$curBias / 1000
+  repData$preBias = repData$preBias / 1000
+  return(repData)
+}
+
+prepBiscData <- function(df){
+  # prepare data for judgment task
+  biscData = df %>% filter(valid==1 & curTask==2 & !is.na(preTask) & preRP != -1)
+  biscData[which(biscData$preTask==1),"preTask"] = "1Rpr"
+  biscData[which(biscData$preTask==2),"preTask"] = "2Bsc"
+  biscData$preTask <- as.factor(biscData$preTask)
+  biscData['nmlCurDur'] <- log(biscData['curDur'])/sqrt(mean(log(biscData['curDur'])$curDur^2))
+  biscData['nmlPreDur'] <- log(biscData['preDur'])/sqrt(mean(log(biscData['preDur'])$preDur^2))
+  biscData['resp'] = biscData['RP'] - 1 # 0 - short, 1 - long
+  biscData['preRespGrp'] = (biscData['preRespGrp'] - 1)*2 -1 # -1 = short, 1 = long
+  return(biscData)
+}
+
+# get shuffle results
+getShuffleResult <- function(para){
+  betaTbl = para %>% select(contains('b'))
+  for(i in 1:2) {
+    tmp_m = round(mean(betaTbl[[i]]),6)
+    tmp_sd = round(std(betaTbl[[i]]),6)
+    print(paste0(names(betaTbl)[i], ": mean=", tmp_m,
+                 ", 95%CI=[", tmp_m-1.96*tmp_sd, ", ", tmp_m+1.96*tmp_sd,"]"))
+  }
+  pvalTbl = para %>% select(contains('p'))
+  for(i in 1:2) {
+    print(paste0(names(pvalTbl)[i], ": nSig.= ", sum(pvalTbl[[i]] < 0.05), 
+                 " (", length(pvalTbl[[i]]), ")"))
+  }
+}
+
+```
+
+
+```{r quick glance}
+# load saved results
+para_Rep = read.csv(paste0("../data/para_shuffledRepData.csv"))
+getShuffleResult(para_Rep)
+
+para_Jdg = read.csv(paste0("../data/para_shuffledJdgData.csv"))
+getShuffleResult(para_Jdg)
+
+hist(para_Rep$bJR)
+```
+
+
+
+```{r load data}
+# load data
+data = read.csv(paste0("../data/dataAll.csv"))
+data_base = data[c("nPar", "nB", "nT", "curDur","curTask","curRpr","curBias","RP")]
+
+```
+
+# validations: random shuffle
+
+```{r shuffle on reproduction}
+iteration = 1000
+
+stats_Rep <- matrix(nrow = 4, ncol= 0)
+for(i in 1:iteration) {
+  print(paste0("interate ", i))
+  df <- shuffleData(data_base)
+  
+  # reproduction task
+  repData <- prepRepData(df)
+  repFml = 'curBias ~ curDur*preTask + preDur*preTask + preBias + preRP + (curDur+preDur||nPar)'
+  repData$preTask <- relevel(repData$preTask, ref="1Rpr")
+  repMod <- lmer(data=repData, formula = repFml, REML=FALSE)
+  
+  repData$preTask <- relevel(repData$preTask, ref="2Bsc")
+  repMod_JR <- lmer(data=repData, formula = repFml, REML=FALSE)
+  
+  stats_r <- c(coef(summary(repMod))["preDur","Estimate"],
+               coef(summary(repMod_JR))["preDur","Estimate"],
+               coef(summary(repMod))["preDur","Pr(>|t|)"],
+               coef(summary(repMod_JR))["preDur","Pr(>|t|)"])
+  stats_Rep <- matrix(c(stats_Rep, stats_r), nrow = 4, ncol= i)
+}
+
+para_Rep = as.data.frame(t(stats_Rep))
+colnames(para_Rep) <- c('bRR', 'bJR', 'pRR', 'pJR')
+para_Rep
+
+getShuffleResult(para_Rep)
+# write.csv(para_Rep, paste0("../data/para_shuffledRepData.csv"))
+
+```
+
+
+```{r shuffle on judgment}
+iteration = 1000
+
+stats_Jdg <- matrix(nrow = 4, ncol= 0)
+for(i in 1:iteration) {
+  print(paste0("interate ", i))
+  df <- shuffleData(data_base)
+  
+  # judgment task
+  biscData <- prepBiscData(df)
+  bscFml = 'resp ~ nmlCurDur*preTask + nmlPreDur*preTask + preRespGrp*preTask + (nmlCurDur + nmlPreDur|nPar)'
+  biscData$preTask <- relevel(biscData$preTask, ref="1Rpr")
+  biscMod <- glmer(data=biscData, formula = bscFml, family='binomial')
+
+  biscData$preTask <- relevel(biscData$preTask, ref="2Bsc")
+  biscMod_JJ <- glmer(data=biscData, formula = bscFml, family='binomial')
+
+  stats_j <- c(coef(summary(biscMod_JJ))["nmlPreDur","Estimate"],
+               coef(summary(biscMod))["nmlPreDur","Estimate"],
+               coef(summary(biscMod_JJ))["nmlPreDur","Pr(>|z|)"],
+               coef(summary(biscMod))["nmlPreDur","Pr(>|z|)"])
+  stats_Jdg <- matrix(c(stats_Jdg, stats_j), nrow = 4, ncol= i)
+}
+
+para_Jdg = as.data.frame(t(stats_Jdg))
+colnames(para_Jdg) <- c('bJJ', 'bRJ', 'pJJ', 'pRJ')
+para_Jdg
+
+getShuffleResult(para_Jdg)
+# write.csv(para_Jdg, paste0("../data/para_shuffledJdgData.csv"))
+
+```
+
+
+
+
+
+
+
