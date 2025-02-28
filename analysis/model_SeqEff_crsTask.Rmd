@@ -284,7 +284,6 @@ biscData <- select(biscData, nPar,nB,nT,curTask,curDur,RP,
                   nmlCurDur,nmlPreDur,resp)
 biscData
 
-
 ```
 
 ```{r logistic regression models}

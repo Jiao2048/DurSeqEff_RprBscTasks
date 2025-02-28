@@ -1,0 +1,200 @@
+---
+title: "SeqEff_SetBsc"
+author: "Jiao Wu"
+date: "2025-02-20"
+description: "examine timing serial dependence in different sets (PS vs NS)"
+output: pdf_document:
+    number_sections: true
+    latex_engine: xelatex
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# load packages and prepare data
+```{r load packages, include=FALSE}
+library(dplyr)
+library(tidyverse)
+library(lme4)
+library(lmerTest)
+library(rstatix)
+library(psycholing) # for comparison across lme models
+library(pracma)
+
+#customize theme
+theme_new <- theme_bw() + 
+  theme(panel.border = element_blank(), 
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(), 
+        axis.line = element_line(colour = "black"),
+        strip.background = element_rect(color = "white", fill = "white"),
+        panel.grid = element_blank())
+
+```
+
+```{r functions}
+# prepare data
+prepData <- function(df){
+  nB = length(unique(df$NB))
+  nCond = length(unique(df$cond))
+  nT = length(unique(df$NT)) / (nB*nCond)
+  nPar = length(unique(df$NSub))
+  NT = length(df$NT)
+  repSize = NT/nT # nB*nCond*nPar
+  # columns: nT (in each block), preDur, preRP
+  df$nT = matrix(repmat(1:nT,1,nB*nCond*nPar), nrow = NT, ncol= 1)
+  df['crrFlg'] <- as.logical(repmat(c(0, matrix(1,nT-1)),1,repSize))
+  df['preFlg'] <- as.logical(repmat(c(matrix(1,nT-1), 0),1,repSize))
+  df[which(df$crrFlg),'preDur'] = df[which(df$preFlg),'curDur']
+  df[which(df$crrFlg),'preRP'] = df[which(df$preFlg),'RP']
+  
+  data_base = df[c("nT", "NB", "durNo", "cond", "curDur","RP", "preDur", "preRP","NSub","valid")]
+  data_base[which(data_base$cond==1),"cond"] = "PS" # "DF" #
+  data_base[which(data_base$cond==2),"cond"] = "NS" # "AF" #
+  data_base[which(data_base$preDur<1),"preDurGrp"] = "short"
+  data_base[which(data_base$preDur>1),"preDurGrp"] = "long"
+  data_base$cond <- as.factor(data_base$cond)
+  
+  data_pre = data_base %>% filter(!is.na(preDur))
+  data_pre['nmlCurDur'] <- log(data_pre['curDur'])/sqrt(mean(log(data_pre['curDur'])$curDur^2))
+  data_pre['nmlPreDur'] <- log(data_pre['preDur'])/sqrt(mean(log(data_pre['preDur'])$preDur^2))
+  data_pre['nmlPreRP'] = (data_pre['preRP'] - 1)*2 + 1 # -1 = short, 1 = long
+  data_pre
+  return(data_pre)
+}
+
+```
+
+
+```{r prepare data}
+# load data
+data = read.csv(paste0("../data/AllData_exp1.csv"))
+# data = read.csv(paste0("../data/AllData_exp2.csv"))
+df <- data %>% filter(valid==1)
+
+data_pre <- prepData(df)
+data_pre
+```
+
+
+```{r modeling, include=FALSE}
+
+mod1 <- glmer(data=data_pre, family='binomial',
+             formula = 'RP ~ curDur*cond + preDur*cond + preRP*cond + (curDur + preDur|NSub)')
+
+mod2 <- glmer(data=data_pre, family='binomial',
+             formula = 'RP ~ nmlCurDur*cond + nmlPreDur*cond + nmlPreRP*cond + (nmlCurDur + nmlPreDur|NSub)')
+
+# summary(mod1)
+# summary(mod2)
+
+lmer.compare(
+  list(mod1,mod2), # 
+  show.formulae = TRUE,
+  summarize.aic = TRUE,
+  summarize.bic = FALSE
+)
+
+```
+
+```{r plot psychometric curves}
+plot_psymtr <- function(data4plt, label){
+  jt <- 0
+  mPL_par <- dplyr::group_by(data4plt, curDur, cond, NSub) %>%
+    dplyr::summarize(n = n(), m_PL = mean(tmp_resp))
+  mPL_all <- mPL_par %>% dplyr::group_by(curDur, cond) %>% 
+    dplyr::summarize(n = n(), mPL = mean(m_PL), sePL = sd(m_PL)/sqrt(n-1))
+  
+  plt_pt <- ggplot(data=mPL_all, aes(x=curDur, y=mPL, group = cond,
+                                 color=as.factor(cond))) + 
+    geom_errorbar(aes(ymin=mPL-sePL, ymax=mPL+sePL,color=cond), 
+                  width=.2,  position = position_dodge(width = jt)) +
+    geom_line(stat = "identity", position = position_dodge(width = jt)) + 
+    geom_hline(yintercept = 0.5, linetype='dashed') + theme_new +
+    # scale_x_continuous(breaks=c(500,610,740,910,1100,1340,1640,2000)) +
+    labs(x="current durations (ms)", y="Proportion of long", 
+         color = "cond", title=label)
+  plt_pt
+}
+
+labels = list("serial dependence (data)", "serial dependence (model)")
+
+data_pre$tmp_resp = data_pre$RP
+plot_psymtr(data_pre, labels[1])
+
+# data_pre$tmp_resp = data_pre$pred_p0
+# plot_psymtr(data_pre, labels[2])
+
+interact_plot(mod1, pred = curDur, modx = cond, interval = TRUE)
+interact_plot(mod2, pred = nmlCurDur, modx = cond, interval = TRUE)
+
+```
+
+
+
+```{r plot SD}
+# plot serial dependence
+plot_sd <- function(data4plt, label){
+  jt <- 0
+  mPL_par <- dplyr::group_by(data4plt, preDur, cond, NSub) %>%
+    dplyr::summarize(n = n(), m_PL = mean(tmp_resp))
+  mPL_all <- mPL_par %>% dplyr::group_by(preDur, cond) %>% 
+    dplyr::summarize(n = n(), mPL = mean(m_PL), sePL = sd(m_PL)/sqrt(n-1))
+  
+  plt_bias <- ggplot(data=mPL_all, aes(x=preDur, y=mPL, group = cond,
+                                 color=as.factor(cond))) + 
+    geom_errorbar(aes(ymin=mPL-sePL, ymax=mPL+sePL,color=cond), 
+                  width=.2,  position = position_dodge(width = jt)) +
+    geom_line(stat = "identity", position = position_dodge(width = jt)) + 
+    geom_hline(yintercept = 0.5, linetype='dashed') + theme_new +
+    # scale_x_continuous(breaks=c(500,610,740,910,1100,1340,1640,2000)) +
+    labs(x="current durations (ms)", y="Proportion of long", 
+         color = "cond", title=label)
+  plt_bias
+}
+
+labels = list("serial dependence (data)", "serial dependence (model)")
+
+data_pre$tmp_resp = data_pre$RP
+plot_sd(data_pre, labels[1])
+
+# data_pre$tmp_resp = data_pre$pred_p0
+# plot_sd(data_pre, labels[2])
+
+interact_plot(mod1, pred = preDur, modx = cond, interval = TRUE)
+interact_plot(mod2, pred = nmlPreDur, modx = cond, interval = TRUE)
+
+
+```
+
+
+
+```{r plot SD}
+plot_SD_psymtr <- function(data4plt, label){
+  jt <- 0
+  mPL_par <- dplyr::group_by(data4plt, curDur, preDurGrp, NSub) %>%
+    dplyr::summarize(n = n(), m_PL = mean(tmp_resp))
+  mPL_all <- mPL_par %>% dplyr::group_by(curDur, preDurGrp) %>% 
+    dplyr::summarize(n = n(), mPL = mean(m_PL), sePL = sd(m_PL)/sqrt(n-1))
+  
+  plt_pt <- ggplot(data=mPL_all, aes(x=curDur, y=mPL, group = preDurGrp,
+                                 color=as.factor(preDurGrp))) + 
+    geom_errorbar(aes(ymin=mPL-sePL, ymax=mPL+sePL,color=preDurGrp), 
+                  width=.2,  position = position_dodge(width = jt)) +
+    geom_line(stat = "identity", position = position_dodge(width = jt)) + 
+    geom_hline(yintercept = 0.5, linetype='dashed') + theme_new +
+    # scale_x_continuous(breaks=c(500,610,740,910,1100,1340,1640,2000)) +
+    labs(x="current durations (ms)", y="Proportion of long", 
+         color = "preDurGrp", title=label)
+  plt_pt
+}
+
+labels = list("serial dependence (data) in PS", "serial dependence (data) in NS")
+
+data_pre$tmp_resp = data_pre$RP
+plot_SD_psymtr(data_pre %>% filter(cond=="PS"), labels[1])
+plot_SD_psymtr(data_pre %>% filter(cond=="NS"), labels[2])
+
+```
+

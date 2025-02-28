@@ -1,0 +1,31 @@
+nPar	1~24
+nB	1~20
+nT	1~32
+curTask	task of current trial, 1=reproduction, 2=bisection
+curDur	duration of current trial, 8 levels (500, 610, 740, 910, 1100, 1340, 1640, and 2000 ms)
+curRpr	reproduction of current reproduction trial, original range [4.67, 8444.92], filter [200, 5000], valid range [204.44, 3582.01], 0=bisection task
+curBias	reproduction bias of current reproduction trial, valid range [-1769.48, 2971.29], 0=bisection task
+RP		judgment of current bisection trial, 1=short, 2=long, -1=miss the task (invalid) , 0=reproduction task
+preTask	task of previous n-1 trial, 0=the first trial of each block, 1=reproduction, 2=bisection
+preDur	duration of previous n-1 trial, 0=the first trial of each block
+preRpr	reproduction of previous n-1 reproduction trial, 0=previous bisection task or the first trial of each block
+preBias	reproduction bias of previous n-1 reproduction trial, 0=previous bisection task or the first trial of each block
+preRP	judgment of previous n-1 bisection trial, 0=previous reproduction task or the first trial of each block, 1=short, 2=long, -1=miss the prior task
+durGrp	duration is shorter or longer than 1000 ms, values=(short, long)
+preDurGrp	duration of previous n-1 trial is shorter or longer than 1000 ms, values=(short, long), null value=the first trial of each block
+rprGrp	reproduction is shorter or longer than 1000 ms, values=(short response, long response, bisection)
+preRprGrp	reproduction of previous n-1 trial is shorter or longer than 1000 ms, values=(short response, long response, bisection)
+preRespGrp	reproduction of previous n-1 trial is shorter or longer than the mean reproduction of each participant, or bisection judgment of previous n-1 trial is short or long, 1=short, 2=long, -1=miss the prior bisection task, NaN=the first trial of each block
+preDev2par		reproduction deviation of previous n-1 trial from the mean reproduction of each participant, 0=prior bisection task
+PreDev2dur	reproduction deviation of previous n-1 trial from the mean reproduction of each duration for each participant, 0=prior bisection task
+postTask	task of following n+1 trial, 0=the last trial of each block
+postDur	duration of following n+1 trial, 0=the last trial of each block
+postBias	reproduction bias of following n+1 trial, 0=the last trial of each block
+preTask2back	task of previous n-2 trial
+preDur2back	duration of previous n-2 trial
+preBias2back	reproduction bias of previous n-2 trial
+preRP2back	bisection judgment of previous n-2 trial
+preDur3back	duration of previous n-3 trial
+preBias3back	reproduction bias of previous n-3 trial
+preRP3back	bisection judgment of previous n-3 trial
+valid			reproduction in [200, 5000] and bisection answered (short/1 or long/2) is valid (value=1), else is invalid (value=0)
