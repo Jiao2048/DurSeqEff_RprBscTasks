@@ -1,0 +1,450 @@
+---
+title: "model_SeqEff_crsTask"
+date: "2025-01-30"
+description: "model comparison for cross-task-type Serial dependence in timing"
+output: 
+  pdf_document:
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# load packages and data
+
+```{r load packages, include=FALSE}
+library(dplyr)
+library(tidyverse)
+library(lme4)
+library(lmerTest)
+library(rstatix)
+library(psycholing) # for comparison across lme models
+library(interactions)
+library(BayesFactor)
+library(ggeffects)
+
+#customize theme
+theme_new <- theme_bw() + 
+  theme(panel.border = element_blank(), 
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(), 
+        axis.line = element_line(colour = "black"),
+        strip.background = element_rect(color = "white", fill = "white"),
+        panel.grid = element_blank())
+
+```
+
+```{r load data}
+# load data
+data = read.csv(paste0("../data/dataAll.csv"))
+
+# data cleaning
+data[which((data$curRpr>0 & data$curRpr<50)|data$curRpr>=5000),"valid"] = 0 #
+data[which(data$RP==-1),"valid"] = 0
+
+# percentage of invalid trials
+pInvalid=(1- mean(data$valid))*100
+pInvalid
+
+# valid data
+dataAll = data %>% filter(valid == 1)
+dataAll
+```
+
+# 1. reproduction task performance
+
+```{r data preparation}
+# data for reproduction
+repData = dataAll %>% filter(curTask == 1 & preTask > 0 & preRP != -1) # preRespGrp > 0
+repData[which(repData$preTask==1),"preTask"] = "1Rpr"
+repData[which(repData$preTask==2),"preTask"] = "2Bsc"
+repData$preTask <- as.factor(repData$preTask)
+# transform unit of durations from millisecond to second
+repData$curDur = repData$curDur / 1000
+repData$preDur = repData$preDur / 1000
+repData$curBias = repData$curBias / 1000
+repData$preBias = repData$preBias / 1000
+repData$preDev2dur = repData$preDev2dur / 1000
+
+repData <- select(repData, nPar,nB,nT,curTask,curDur,curBias,
+                  preTask,preDur,preBias,preRP,preRespGrp,preDev2dur)
+repData
+
+```
+
+```{r linear regression models}
+# linear regression models on reproduction bias
+fml_rpr <- c(
+  'curBias ~ curDur + (1|nPar)',
+  'curBias ~ curDur + preDur + (1|nPar)',
+  'curBias ~ curDur*preTask + preDur*preTask + (1|nPar)',
+  'curBias ~ curDur*preTask*preDur + (curDur|nPar)',
+  'curBias ~ curDur*preTask + preDur*preTask + (curDur||nPar)',
+  
+  'curBias ~ curDur*preTask + preDur*preTask + (preDur||nPar)',
+  'curBias ~ curDur*preTask + preDur*preTask + (curDur+preDur|nPar)',
+  'curBias ~ curDur*preTask + preDur*preTask + preRespGrp + (curDur||nPar)',
+  'curBias ~ curDur*preTask + preDur*preTask + preBias + (curDur||nPar)',
+  'curBias ~ curDur*preTask + preDur*preTask + preDev2dur + preRP + (curDur||nPar)',
+  
+  'curBias ~ curDur*preTask + preDur*preTask + preDev2dur + preRP + (curDur+preDur|nPar)',
+  'curBias ~ curDur + preDur + curDur:preTask + preDur:preTask + preDev2dur + preRP + (curDur+preDur|nPar)',
+  'curBias ~ curDur*preTask + preDur*preTask + preBias + (curDur+preDur||nPar)',
+  'curBias ~ curDur*preTask + preDur*preTask + preBias + preRP + (curDur+preDur||nPar)', # model 14
+  'curBias ~ curDur*preTask + preDur*preTask + preRespGrp + (curDur+preDur||nPar)',
+  'curBias ~ curDur + preDur + curDur:preTask + preDur:preTask + preBias + preRP + (curDur+preDur||nPar)'
+  
+)
+
+#
+for(i in 1:length(fml_rpr)) {
+  print(paste0("mod_r",i))
+  mod <- lmer(data=repData, formula = fml_rpr[i], REML=FALSE)
+  new_name <- paste0("mod_r",i)
+  assign(new_name, mod)
+}
+
+# summary(mod_r1)
+# summary(mod_r2)
+# summary(mod_r3)
+# summary(mod_r4)
+# summary(mod_r5)
+# summary(mod_r6)
+# summary(mod_r7)
+# summary(mod_r8)
+# summary(mod_r9)
+# summary(mod_r10)
+# summary(mod_r11)
+# summary(mod_r12)
+# summary(mod_r13)
+# summary(mod_r14)
+
+summary(mod_r15)
+
+```
+
+```{r model comparison (AIC)}
+# library(psycholing)
+# based on above model comparison, model14 is the best model
+for (i in 1:length(fml_rpr)) {
+  print(paste0("model ", i, ": ", fml_rpr[i]))
+}
+
+lmer.compare(
+  list(mod_r1,mod_r2,mod_r3,mod_r4,mod_r5,mod_r6,mod_r7,mod_r8,mod_r9,mod_r10,
+       mod_r11,mod_r12,mod_r13,mod_r14,mod_r15,mod_r16), #
+  show.formulae = TRUE,
+  summarize.aic = TRUE,
+  summarize.bic = FALSE
+)
+
+```
+
+```{r relevel on preTask}
+repData$preTask <- relevel(repData$preTask, ref="2Bsc")
+mod_r14_2 <- lmer(data=repData, formula = 'curBias ~ curDur*preTask + preDur*preTask + preBias + preRP + (curDur+preDur||nPar)', REML=FALSE)
+summary(mod_r14_2)
+
+```
+
+```{r predict by best model}
+# get predicted values
+pred_repData <- repData
+pred_repData['pred_p0'] <- predict(mod_r14)
+
+pred_ct <- as.data.frame(lapply(list(ggpredict(mod_r14, terms = c("curDur","preTask"))), 
+                               setNames, c("curDur","prCT","seCT", "conflCT", "confhCT","preTask")))
+pred_sd <- as.data.frame(lapply(list(ggpredict(mod_r14, terms = c("preDur","preTask"))), 
+                               setNames, c("preDur","prSD","seSD", "conflSD", "confhSD","preTask")))
+
+dfprd <- merge(x = pred_repData, y = pred_ct, by = c("curDur","preTask"), all.x = TRUE)
+dfprd <- merge(x = dfprd, y = pred_sd, by = c("preDur","preTask"), all.x = TRUE)
+dfprd <- dfprd[order(dfprd$nPar, dfprd$nB, dfprd$nT),]
+pred_repData <- dfprd
+
+pred_repData
+# write.csv(pred_repData, paste0("../stats/pred_repData.csv"))
+
+```
+
+```{r plot CT}
+# plot central tendency
+plot_cti <- function(data4plt, label){
+  jt <- 0.02
+  mBias_par <- dplyr::group_by(data4plt, curDur, preTask, nPar) %>%
+    dplyr::summarize(n = n(), m_bias = mean(tmp_bias))
+  mBias_all <- mBias_par %>% dplyr::group_by(curDur, preTask) %>% 
+    dplyr::summarize(n = n(), mBias = mean(m_bias), seBias = sd(m_bias)/sqrt(n-1))
+  
+  plt_bias <- ggplot(data=mBias_all, aes(x=curDur, y=mBias, group = preTask,
+                                 color=as.factor(preTask))) + 
+    geom_errorbar(aes(ymin=mBias-seBias, ymax=mBias+seBias,color=preTask), 
+                  width=.02,  position = position_dodge(width = jt)) +
+    geom_line(stat = "identity", position = position_dodge(width = jt)) + 
+    geom_hline(yintercept = 0, linetype='dashed') + theme_new +
+    labs(x="current durations (ms)", y="Reproduction bias (ms)", 
+         shape = "preTask", color = "preTask", title=label)
+  plt_bias
+}
+
+labels = list("central tendency (data)", "central tendency (model)")
+
+pred_repData$tmp_bias = pred_repData$curBias
+plot_cti(pred_repData, labels[1])
+
+pred_repData$tmp_bias = pred_repData$pred_p0
+plot_cti(pred_repData, labels[2])
+
+interact_plot(mod_r14, pred = curDur, modx = preTask, interval = TRUE)
+
+```
+
+```{r plot SD}
+# plot serial dependence
+plot_sdi <- function(data4plt, label){
+  jt <- 0.02
+  mBias_par <- dplyr::group_by(data4plt, preDur, preTask, nPar) %>%
+    dplyr::summarize(n = n(), m_bias = mean(tmp_bias))
+  mBias_all <- mBias_par %>% dplyr::group_by(preDur, preTask) %>% 
+    dplyr::summarize(n = n(), mBias = mean(m_bias), seBias = sd(m_bias)/sqrt(n-1))
+  
+  plt_bias <- ggplot(data=mBias_all, aes(x=preDur, y=mBias, group = preTask,
+                                 color=as.factor(preTask))) + 
+    geom_errorbar(aes(ymin=mBias-seBias, ymax=mBias+seBias,color=preTask), 
+                  width=.02,  position = position_dodge(width = jt)) +
+    geom_line(stat = "identity", position = position_dodge(width = jt)) + 
+    geom_hline(yintercept = 0, linetype='dashed') + theme_new +
+    labs(x="prior durations (ms)", y="Reproduction bias (ms)", 
+         shape = "preTask", color = "preTask", title=label)
+  plt_bias
+}
+
+labels = list("serial dependence (data)", "serial dependence (model)")
+
+pred_repData$tmp_bias = pred_repData$curBias
+plot_sdi(pred_repData, labels[1])
+
+pred_repData$tmp_bias = pred_repData$pred_p0
+plot_sdi(pred_repData, labels[2])
+
+interact_plot(mod_r14, pred = preDur, modx = preTask, interval = TRUE)
+
+```
+
+
+# 2. bisection task performance
+
+```{r data preparation}
+# data for bisection
+biscData = dataAll %>% filter(curTask == 2 & preTask > 0 & preRP != -1) # & preRespGrp > 0
+# normalized log duration (RMS-based)
+biscData['nmlPreDur'] <- log(biscData['preDur'])/sqrt(mean(log(biscData['preDur'])$preDur^2))
+biscData['nmlCurDur'] <- log(biscData['curDur'])/sqrt(mean(log(biscData['curDur'])$curDur^2))
+biscData['resp'] = biscData['RP'] - 1 # 0 - short, 1 - long
+biscData[which(biscData$preTask==1),"preTask"] = "1Rpr"
+biscData[which(biscData$preTask==2),"preTask"] = "2Bsc"
+biscData$preTask <- as.factor(biscData$preTask)
+
+biscData['preRespGrp'] = (biscData['preRespGrp'] - 1)*2 -1 # -1 = short, 1 = long
+
+# check the RMS for variables
+# sqrt(mean(biscData['nmlPreDur']$nmlPreDur^2))
+# sqrt(mean(biscData['nmlCurDur']$nmlCurDur^2))
+# sqrt(mean(biscData['preRespGrp']$preRespGrp^2))
+
+biscData <- select(biscData, nPar,nB,nT,curTask,curDur,RP,
+                  preTask,preDur,preBias,preRP,preRespGrp,
+                  nmlCurDur,nmlPreDur,resp)
+biscData
+
+```
+
+```{r logistic regression models}
+# logistic regression models on bisection response (short/long)
+fml_jdg <- c(
+  'resp ~ nmlCurDur + (1|nPar)',
+  'resp ~ nmlCurDur + nmlPreDur + (1|nPar)',
+  'resp ~ nmlCurDur*nmlPreDur + (1|nPar)',
+  'resp ~ nmlCurDur*nmlPreDur*preTask + (1|nPar)',
+  'resp ~ nmlCurDur*nmlPreDur*preTask + (nmlCurDur||nPar)',
+  
+  'resp ~ nmlCurDur*preTask + nmlPreDur*preTask + (nmlCurDur||nPar)',
+  'resp ~ nmlCurDur*preTask + nmlPreDur*preTask + (nmlCurDur+nmlPreDur|nPar)',
+  'resp ~ curDur*preTask + preDur*preTask + (curDur||nPar)',
+  'resp ~ curDur*preTask + preDur*preTask + (curDur+preDur|nPar)',
+  'resp ~ nmlCurDur + nmlPreDur + preRespGrp + (1|nPar)',
+  
+  'resp ~ nmlCurDur + nmlPreDur + preRespGrp + (nmlCurDur||nPar)',
+  'resp ~ nmlCurDur*preRespGrp + nmlPreDur*preRespGrp + (nmlCurDur + nmlPreDur|nPar)',
+  'resp ~ nmlCurDur*preTask + nmlPreDur*preTask + preRespGrp*preTask + (nmlCurDur + nmlPreDur|nPar)',  # model 13
+  'resp ~ nmlCurDur*preTask + nmlPreDur*preTask + preRespGrp + (nmlCurDur+nmlPreDur|nPar)',
+  'resp ~ nmlCurDur*preTask + nmlPreDur*preTask + preRespGrp*preTask + (nmlCurDur||nPar)',
+  
+  'resp ~ nmlCurDur*preTask + nmlPreDur*preTask + preRP + preBias + (nmlCurDur + nmlPreDur|nPar)'
+)
+# 
+for(i in 1:length(fml_jdg)) {
+  print(paste0("mod_j",i))
+  mod <- glmer(data=biscData, formula = fml_jdg[i], family='binomial')
+  new_name <- paste0("mod_j",i)
+  assign(new_name, mod)
+}
+
+# summary(mod_j1)
+# summary(mod_j2)
+# summary(mod_j3)
+# summary(mod_j4)
+# summary(mod_j5)
+# summary(mod_j6)
+# summary(mod_j7)
+# summary(mod_j8)
+# summary(mod_j9)
+# summary(mod_j10)
+# summary(mod_j11)
+# summary(mod_j12)
+# summary(mod_j13)
+# summary(mod_j14)
+# summary(mod_j15)
+# summary(mod_j16)
+
+```
+
+```{r model comparison (AIC)}
+# based on above model comparison, model13 is the best model
+print(paste0("model 13: ",fml_jdg[13]))
+lmer.compare(
+  list(mod_j1,mod_j2,mod_j3,mod_j4,mod_j5,mod_j6,mod_j7,mod_j8,mod_j9,mod_j10,
+       mod_j11,mod_j12,mod_j13,mod_j14,mod_j15,mod_j16), # 
+  show.formulae = TRUE,
+  summarize.aic = TRUE,
+  summarize.bic = FALSE
+)
+
+```
+
+```{r releval preTask}
+biscData$preTask <- relevel(biscData$preTask, ref="2Bsc")
+mod_j13_2 <- glmer(data=biscData, formula = 'resp ~ nmlCurDur*preTask + nmlPreDur*preTask + preRespGrp*preTask + (nmlCurDur + nmlPreDur|nPar)', family='binomial')
+summary(mod_j13_2)
+
+```
+
+```{r predict by best model}
+# get predicted values
+pred_biscData <- biscData
+pred_biscData['pred_z0'] <- predict(mod_j13)
+pred_biscData['pred_p0'] <- 1 / (1 + exp(-pred_biscData['pred_z0']))
+
+pred_jcd <- as.data.frame(lapply(list(ggpredict(mod_j13, terms = c("nmlCurDur","preTask"))), 
+                               setNames, c("nmlCurDur","prCD","seCD", "conflCD", "confhCD","preTask")))
+pred_jpd <- as.data.frame(lapply(list(ggpredict(mod_j13, terms = c("nmlPreDur","preTask"))), 
+                               setNames, c("nmlPreDur","prPD","sePD", "conflPD", "confhPD","preTask")))
+
+dfprd <- merge(x = pred_biscData, y = pred_jcd, by = c("nmlCurDur","preTask"), all.x = TRUE)
+dfprd <- merge(x = dfprd, y = pred_jpd, by = c("nmlPreDur","preTask"), all.x = TRUE)
+dfprd <- dfprd[order(dfprd$nPar, dfprd$nB, dfprd$nT),]
+pred_biscData <- dfprd
+
+pred_biscData
+# write.csv(pred_biscData, paste0("../stats/pred_biscData.csv"))
+```
+
+```{r plot CT}
+# plot psychometric curves
+plot_ct_psymtr <- function(data4plt, label){
+  jt <- 0
+  mPL_par <- dplyr::group_by(data4plt, curDur, preTask, nPar) %>%
+    dplyr::summarize(n = n(), m_PL = mean(tmp_resp))
+  mPL_all <- mPL_par %>% dplyr::group_by(curDur, preTask) %>% 
+    dplyr::summarize(n = n(), mPL = mean(m_PL), sePL = sd(m_PL)/sqrt(n-1))
+  
+  plt_pt <- ggplot(data=mPL_all, aes(x=curDur, y=mPL, group = preTask,
+                                 color=as.factor(preTask))) + 
+    geom_errorbar(aes(ymin=mPL-sePL, ymax=mPL+sePL,color=preTask), 
+                  width=.2,  position = position_dodge(width = jt)) +
+    geom_line(stat = "identity", position = position_dodge(width = jt)) + 
+    geom_hline(yintercept = 0.5, linetype='dashed') + theme_new +
+    scale_x_continuous(breaks=c(500,610,740,910,1100,1340,1640,2000)) +
+    labs(x="current durations (ms)", y="Proportion of long", 
+         color = "preTask", title=label)
+  plt_pt
+}
+
+labels = list("Prior task effect (data)", "Prior task effect (model)")
+
+pred_biscData$tmp_resp = pred_biscData$resp
+plot_ct_psymtr(pred_biscData, labels[1])
+
+pred_biscData$tmp_resp = pred_biscData$pred_p0
+plot_ct_psymtr(pred_biscData, labels[2])
+
+interact_plot(mod_j13, pred = nmlCurDur, modx = preTask, interval = TRUE)
+
+```
+
+```{r plot SD}
+# plot serial dependence
+plot_sd_psymtr <- function(data4plt, label){
+  jt <- 0
+  mPL_par <- dplyr::group_by(data4plt, preDur, preTask, nPar) %>%
+    dplyr::summarize(n = n(), m_PL = mean(tmp_resp))
+  mPL_all <- mPL_par %>% dplyr::group_by(preDur, preTask) %>% 
+    dplyr::summarize(n = n(), mPL = mean(m_PL), sePL = sd(m_PL)/sqrt(n-1))
+  
+  plt_bias <- ggplot(data=mPL_all, aes(x=preDur, y=mPL, group = preTask,
+                                 color=as.factor(preTask))) + 
+    geom_errorbar(aes(ymin=mPL-sePL, ymax=mPL+sePL,color=preTask), 
+                  width=.2,  position = position_dodge(width = jt)) +
+    geom_line(stat = "identity", position = position_dodge(width = jt)) + 
+    geom_hline(yintercept = 0.5, linetype='dashed') + theme_new +
+    scale_x_continuous(breaks=c(500,610,740,910,1100,1340,1640,2000)) +
+    labs(x="current durations (ms)", y="Proportion of long", 
+         color = "preTask", title=label)
+  plt_bias
+}
+
+labels = list("serial dependence (data)", "serial dependence (model)")
+
+pred_biscData$tmp_resp = pred_biscData$resp
+plot_sd_psymtr(pred_biscData, labels[1])
+
+pred_biscData$tmp_resp = pred_biscData$pred_p0
+plot_sd_psymtr(pred_biscData, labels[2])
+
+interact_plot(mod_j13, pred = nmlPreDur, modx = preTask, interval = TRUE)
+
+```
+
+```{r plot DC}
+# plot decisional carryover
+pred_biscData$preRespGrp <- as.factor(pred_biscData$preRespGrp)
+
+plot_dc_psymtr <- function(data4plt, label){
+  jt <- 0
+  mPL_par <- dplyr::group_by(data4plt, preRespGrp, preTask, nPar) %>%
+    dplyr::summarize(n = n(), m_PL = mean(tmp_resp))
+  mPL_all <- mPL_par %>% dplyr::group_by(preRespGrp, preTask) %>% 
+    dplyr::summarize(n = n(), mPL = mean(m_PL), sePL = sd(m_PL)/sqrt(n-1))
+  
+  plt_bias <- ggplot(data=mPL_all, aes(x=preRespGrp, y=mPL, group = preTask,
+                                 color=as.factor(preTask))) + 
+    geom_errorbar(aes(ymin=mPL-sePL, ymax=mPL+sePL,color=preTask), 
+                  width=.2,  position = position_dodge(width = jt)) +
+    geom_line(stat = "identity", position = position_dodge(width = jt)) + 
+    geom_hline(yintercept = 0.5, linetype='dashed') + theme_new +
+    # scale_x_continuous(breaks=c(500,610,740,910,1100,1340,1640,2000)) +
+    labs(x="prior Report", y="Proportion of long", 
+         color = "preTask", title=label)
+  plt_bias
+}
+
+labels = list("decisional carryover (data)", "decisional carryover (model)")
+
+pred_biscData$tmp_resp = pred_biscData$resp
+plot_dc_psymtr(pred_biscData, labels[1])
+
+pred_biscData$tmp_resp = pred_biscData$pred_p0
+plot_dc_psymtr(pred_biscData, labels[2])
+
+```
