@@ -1,0 +1,288 @@
+---
+title: "REM analysis"
+date: 04.06.2025
+output: html_notebook
+---
+
+Here we use the structural equation modeling (SEM) to analysze the serial dependence. 
+
+According to the literature, serial dependence in timing can be modeled as a function of the current duration, the previous duration, and the previous response. While previous approaches often use linear mixed models (LMMs) to analyze such data, which might have issues with the multicollinearity of the predictors. For example, the previous response strongly depends on the previous duration. The parameters estimates with LMMs heavily depends on the inclusion of predictors and their interactions. 
+
+The SEM approach allows us to estimate the parameters of this model while accounting for measurement error and latent variables with clear causual relationships.
+
+
+## Load Data
+```{r setup, include=FALSE}
+library(tidyverse)
+library(lavaan)
+library(lavaangui)
+library(semTools)
+library(DiagrammeR)
+
+# load the data
+data = read.csv(paste0("../data/dataAll.csv"))
+
+# data cleaning
+data[which((data$curRpr>0 & data$curRpr<50)|data$curRpr>=5000),"valid"] = 0 #
+data[which(data$RP==-1),"valid"] = 0
+
+# replace 0.0 with NA in curRpr in data
+data$curRpr[data$curRpr < 0.1] <- NA
+
+# select curTask == 1, calculate mean durRpr for each participant
+mRepSubs = data %>% filter(curTask == 1) %>% dplyr::group_by(nPar) %>%
+  dplyr::summarize(mDurRpr = mean(curRpr, na.rm = TRUE))
+
+data_e = data %>% left_join(mRepSubs, by = "nPar") %>%
+  mutate(respRP = as.numeric(curRpr - mDurRpr > 0) + 1) # 1 - short, 2 - long, bisection NA
+
+# combine two tasks reponses together
+data_e$resp = ifelse(data_e$curTask == 1, data_e$respRP, data_e$RP)
+data_e$resp = data_e$resp - 1 # 0 - short, 1 - long
+
+# In data, shift preDur one row below as preDur2, and similar for preRespGrp
+data_e$preDur2 <- c(NA, head(data_e$preDur, -1))
+data_e$preResp = c(NA, head(data_e$resp, -1))
+data_e$preResp2 = c(NA, head(data_e$preResp, -1))
+data_e = data_e %>% filter(preTask > 0 & preDur2 > 0 & !is.na(preResp2) & preResp >=0)
+
+# center the variables
+lnM = mean(log(unique(data_e$curDur)))
+
+data_e$lncurDur <- log(data_e$curDur) - lnM
+data_e$lnpreDur <- log(data_e$preDur) - lnM
+data_e$lnpreDur2 <- log(data_e$preDur2) - lnM
+
+#reproductions
+data_e$preRpr2 <- c(NA, head(data_e$preRpr,-1))
+
+# preTask
+data_e$preTask = as.numeric(data_e$preTask) - 1 # 1. bisection , 0 - reproduction 
+
+rT = data_e %>% filter(curTask == 1 ) %>% 
+  select(nPar, nB, nT, lncurDur, lnpreDur, lnpreDur2, preResp, preResp2, resp, curRpr, curBias, curTask, preTask)
+rT$lnBias <- log(rT$curRpr) - rT$lncurDur - lnM # bias in log-scale 
+
+bT = data_e %>% filter(curTask == 2 ) %>% 
+  select(nPar, nB, nT, lncurDur, lnpreDur, lnpreDur2, preResp, preResp2, resp, curTask, preTask)
+
+```
+
+Next, we define the SEM model. The model is based on the assumption that the response in the reproduction task is influenced by the current duration, the previous duration, and the previous response, as well as the previous task (response mode). 
+```{r define SEM model}
+mermaid("graph LR;
+  preResp2[Response n-2] --> preResp[Response n-1];
+  preDur2[Duration n-2] --> preResp;
+  lnpreDur[Duration n-1] --> preResp;
+
+  lncurDur[Duration] --> resp[Response];  
+  lnpreDur --> resp;
+  preResp --> resp;
+  
+
+   ")
+```
+## Reproduction trials
+
+```{r fit SEM model Reproduction}
+fitSEM_repr <- function(data){
+  model_string1 <- '
+    # ─── First Stage (trial n-1) ───
+    preResp ~  a1*lnpreDur + a2*lnpreDur2  + a3*preResp2
+
+    # Fix the latent‐response variance for preResp:
+    preResp ~~ 1*preResp
+
+    # ─── Second Stage (trial n) ───
+    # Main effects:
+    lnBias ~b1*lncurDur + b2*lnpreDur + b3*preResp 
+
+    # Let cotinuous reproduction variance be freely estimated
+    lnBias ~~ lnBias
+  '
+  
+  fit_sub = sem(model = model_string1, data = data, 
+                    ordered = c("preResp"), # only previous response
+                    estimator="WLSMV")
+  # it failed
+  if(is.null(fit_sub) || !lavInspect(fit_sub, "converged")) {
+    return(NULL)
+  }
+   # Extract parameter estimates of interest:
+  pe <- parameterEstimates(fit_sub, standardized = TRUE)
+  get_est <- function(lhs_name, rhs_name) {
+      row <- pe %>%
+        filter(op == "~", lhs == lhs_name, rhs == rhs_name)
+      if(nrow(row) == 0) return(NA_real_)
+      return(row$est)
+    }
+  out <-  tibble(
+    a1 = get_est("preResp", "lnpreDur"),
+    a2 = get_est("preResp", "lnpreDur2"),
+    a3 = get_est("preResp", "preResp2"),
+    b1 = get_est("lnBias", "lncurDur"),
+    b2 = get_est("lnBias", "lnpreDur"),
+    b3 = get_est("lnBias", "preResp"),
+    cfi = fitMeasures(fit_sub, "cfi"),
+    rmsea = fitMeasures(fit_sub, "rmsea"),
+    srmr = fitMeasures(fit_sub, "srmr"),
+    tli = fitMeasures(fit_sub, "tli"),
+    til.scaled = fitMeasures(fit_sub, "tli.scaled"),
+    
+  )
+  
+  return(out)
+}
+```
+
+Now fit the model:
+
+```{r fit model Reproduction}
+# fit the model for each participant
+sub_reproductions <- rT %>%  group_by(nPar, preTask) %>%  nest() %>%
+  mutate( params = map(data, fitSEM_repr)  ) %>%
+  unnest(params) %>%  ungroup()
+head(sub_reproductions)
+```
+### Visualize the results
+```{r plot results Reproduction}
+# calculate the net effect of preDur on the lnBias
+sub_reproductions$b4 = sub_reproductions$b2 + sub_reproductions$a1 * sub_reproductions$b3
+sub_reproductions <- sub_reproductions %>%
+  mutate(preTask = factor(preTask, levels = c(0, 1), labels = c("Reproduction", "Bisection")))
+library(ggplot2)
+# plot mean and errorbars of b1, b2, b2 in three subplots, separated by preTask
+sub_reproductions %>%   # b1, b2, b3, b4 to cti, preDur, preResp, sdi
+  pivot_longer(cols = c(b1, b2, b3, b4), names_to = "parameter", values_to = "estimate") %>%
+  ggplot(aes(x = preTask, y = estimate, fill = preTask)) +
+  geom_bar(stat = "summary", fun = "mean", position = position_dodge()) +
+  geom_errorbar(stat = "summary", fun.data = mean_se, width = 0.2, position = position_dodge(0.9)) +
+  facet_wrap(~ parameter, scales = "free_y") +
+  labs(x = "Pre Task", y = "Estimate", title = "Parameter Estimates by Pre Task") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+```
+The above figure showes the central tendency effect (b1) was comparable between tasks. The direct impact of previous duration (b2) was significant negative when it was the same task, but the net output is positive (b4). This can explain the literature findigns showing the negative and positive. The direct impact of previous response (b3), the decisional carryover effect, was positive when in the same reproduction task. 
+
+### Statistical tests
+```{r anova Reproduction}
+library(ez)
+res_b1 <- ezANOVA(data = sub_reproductions, dv   = b1, wid  = nPar, within = preTask)$ANOVA %>%  mutate(parameter = "b1")
+res_b2 <- ezANOVA(data = sub_reproductions, dv   = b2, wid  = nPar, within = preTask)$ANOVA %>%  mutate(parameter = "b2")
+res_b3 <- ezANOVA(data = sub_reproductions, dv   = b3, wid  = nPar, within = preTask)$ANOVA %>%  mutate(parameter = "b3")
+res_b4 <- ezANOVA(data = sub_reproductions, dv   = b4, wid  = nPar, within = preTask)$ANOVA %>%  mutate(parameter = "b4")
+combined_anova <- bind_rows(res_b1, res_b2, res_b3, res_b4) %>%
+  select(parameter, Effect, DFn, DFd, F, p, ges)
+# 3) Print the combined table:
+print(combined_anova)
+```
+
+
+## Bisection trials
+
+
+```{r fit SEM model}
+#fitSEM_bisc = sem(model = model_string2, data = bT, 
+#                   ordered = c("resp", "preResp"), 
+#                   estimator="WLSMV")
+#summary(fitSEM_bisc, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+
+# define fit individual subject at one condition
+fitSEM_bisc <- function(data){
+  model_string2 <- '
+    # ─── First Stage (trial n-1) ───
+    preResp ~  a1*lnpreDur + a2*lnpreDur2  + a3*preResp2
+
+    # Fix the latent‐response variance for preResp:
+    preResp ~~ 1*preResp
+
+    # ─── Second Stage (trial n) ───
+    # Main effects:
+    resp ~b1*lncurDur + b2*lnpreDur + b3*preResp 
+
+    # Fix the latent‐response variance for resp:
+    resp ~~ 1*resp
+  '
+  
+  fit_sub = sem(model = model_string2, data = data, 
+                    ordered = c("resp", "preResp"), 
+                    estimator="WLSMV")
+  # it failed
+  if(is.null(fit_sub) || !lavInspect(fit_sub, "converged")) {
+    return(NULL)
+  }
+   # Extract parameter estimates of interest:
+  pe <- parameterEstimates(fit_sub, standardized = TRUE)
+  get_est <- function(lhs_name, rhs_name) {
+      row <- pe %>%
+        filter(op == "~", lhs == lhs_name, rhs == rhs_name)
+      if(nrow(row) == 0) return(NA_real_)
+      return(row$est)
+    }
+  out <-  tibble(
+    a1 = get_est("preResp", "lnpreDur"),
+    a2 = get_est("preResp", "lnpreDur2"),
+    a3 = get_est("preResp", "preResp2"),
+    b1 = get_est("resp", "lncurDur"),
+    b2 = get_est("resp", "lnpreDur"),
+    b3 = get_est("resp", "preResp"),
+    cfi = fitMeasures(fit_sub, "cfi"),
+    rmsea = fitMeasures(fit_sub, "rmsea"),
+    srmr = fitMeasures(fit_sub, "srmr"),
+    tli = fitMeasures(fit_sub, "tli"),
+    til.scaled = fitMeasures(fit_sub, "tli.scaled"),
+    
+  )
+  
+  return(out)
+}
+# fit the model for each participant
+per_sub_results <- bT %>%
+  # group_rowwise by participant AND preTask level
+  group_by(nPar, preTask) %>%
+  nest() %>%
+  mutate(
+    params = map(data, fitSEM_bisc)
+  ) %>%
+  # unnest the params‐tibble so that each (nPar,preTask) ×→ one row of a1..b6
+  unnest(params) %>%
+  ungroup()
+```
+### Visualize the results
+```{r plot results Bisection}
+# calculate the net effect of preDur on the response
+per_sub_results$b4 = per_sub_results$b2 + per_sub_results$a1 * per_sub_results$b3
+per_sub_results <- per_sub_results %>%
+  mutate(preTask = factor(preTask, levels = c(0, 1), labels = c("Reproduction", "Bisection")))
+# plot mean and errorbars of b1, b2, b2 in three subplots, separated by preTask
+per_sub_results %>%
+  pivot_longer(cols = c(b1, b2, b3, b4), names_to = "parameter", values_to = "estimate") %>%
+  ggplot(aes(x = preTask, y = estimate, fill = preTask)) +
+  geom_bar(stat = "summary", fun = "mean", position = position_dodge()) +
+  geom_errorbar(stat = "summary", fun.data = mean_se, width = 0.2, position = position_dodge(0.9)) +
+  facet_wrap(~ parameter, scales = "free_y") +
+  labs(x = "Pre Task", y = "Estimate", title = "Parameter Estimates by Pre Task") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+There was no impact on the bisection task (b1) that reflects on comparable current duration on the bisection task. 
+The direct impact of the previous duration was significant negative (b2) when it was the same bisection task, but the net out come (b4) was not significant. Again, the decision carryover was significant positive for the bisection task (b3).
+
+```{r anova}
+library(ez)
+library(purrr)
+# calculate the net effect of preDur on the response
+per_sub_results$b4 = per_sub_results$b2 + per_sub_results$a1 * per_sub_results$b3
+
+res_b1 <- ezANOVA(data = per_sub_results, dv   = b1, wid  = nPar, within = preTask)$ANOVA %>%  mutate(parameter = "b1")
+res_b2 <- ezANOVA(data = per_sub_results, dv   = b2, wid  = nPar, within = preTask)$ANOVA %>%  mutate(parameter = "b2")
+res_b3 <- ezANOVA(data = per_sub_results, dv   = b3, wid  = nPar, within = preTask)$ANOVA %>%  mutate(parameter = "b3")
+res_b4 <- ezANOVA(data = per_sub_results, dv   = b4, wid  = nPar, within = preTask)$ANOVA %>%  mutate(parameter = "b4")
+
+combined_anova <- bind_rows(res_b1, res_b2, res_b3, res_b4) %>%
+  select(parameter, Effect, DFn, DFd, F, p, ges)
+
+# 3) Print the combined table:
+print(combined_anova)
+```
