@@ -85,21 +85,21 @@ mermaid("graph LR;
 ## Reproduction trials
 
 ```{r fit SEM model Reproduction}
+model_string1 <- '
+  # ─── First Stage (trial n-1) ───
+  preResp ~  a1*lnpreDur + a2*lnpreDur2  + a3*preResp2
+
+  # Fix the latent‐response variance for preResp:
+  preResp ~~ 1*preResp
+
+  # ─── Second Stage (trial n) ───
+  # Main effects:
+  lnBias ~b1*lncurDur + b2*lnpreDur + b3*preResp 
+
+  # Let cotinuous reproduction variance be freely estimated
+  lnBias ~~ lnBias
+'
 fitSEM_repr <- function(data){
-  model_string1 <- '
-    # ─── First Stage (trial n-1) ───
-    preResp ~  a1*lnpreDur + a2*lnpreDur2  + a3*preResp2
-
-    # Fix the latent‐response variance for preResp:
-    preResp ~~ 1*preResp
-
-    # ─── Second Stage (trial n) ───
-    # Main effects:
-    lnBias ~b1*lncurDur + b2*lnpreDur + b3*preResp 
-
-    # Let cotinuous reproduction variance be freely estimated
-    lnBias ~~ lnBias
-  '
   
   fit_sub = sem(model = model_string1, data = data, 
                     ordered = c("preResp"), # only previous response
@@ -178,33 +178,44 @@ combined_anova <- bind_rows(res_b1, res_b2, res_b3, res_b4) %>%
 print(combined_anova)
 ```
 
+### REM graphs
+
+```{r REM graphs Reproduction}
+fit_rT_preTask1 = sem(model = model_string1, data = rT %>% filter(preTask == 0), 
+                  ordered = c("preResp"), # only previous response
+                  estimator="WLSMV")
+fit_rT_preTask2 = sem(model = model_string1, data = rT %>% filter(preTask == 1), 
+                  ordered = c("preResp"), # only previous response
+                  estimator="WLSMV")
+```
+```{r lavaan plot}
+library(lavaanPlot)
+lavaanPlot(model = fit_rT_preTask1, 
+           coefs = TRUE) 
+lavaanPlot(model = fit_rT_preTask2, coefs = TRUE)
+```
 
 ## Bisection trials
 
 
-```{r fit SEM model}
-#fitSEM_bisc = sem(model = model_string2, data = bT, 
-#                   ordered = c("resp", "preResp"), 
-#                   estimator="WLSMV")
-#summary(fitSEM_bisc, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+```{r fit SEM model Bisection}
+model_string2 <- '
+  # ─── First Stage (trial n-1) ───
+  preResp ~  a1*lnpreDur + a2*lnpreDur2  + a3*preResp2
 
+  # Fix the latent‐response variance for preResp:
+  preResp ~~ 1*preResp
+
+  # ─── Second Stage (trial n) ───
+  # Main effects:
+  resp ~b1*lncurDur + b2*lnpreDur + b3*preResp 
+
+  # Fix the latent‐response variance for resp:
+  resp ~~ 1*resp
+'
 # define fit individual subject at one condition
 fitSEM_bisc <- function(data){
-  model_string2 <- '
-    # ─── First Stage (trial n-1) ───
-    preResp ~  a1*lnpreDur + a2*lnpreDur2  + a3*preResp2
-
-    # Fix the latent‐response variance for preResp:
-    preResp ~~ 1*preResp
-
-    # ─── Second Stage (trial n) ───
-    # Main effects:
-    resp ~b1*lncurDur + b2*lnpreDur + b3*preResp 
-
-    # Fix the latent‐response variance for resp:
-    resp ~~ 1*resp
-  '
-  
+ 
   fit_sub = sem(model = model_string2, data = data, 
                     ordered = c("resp", "preResp"), 
                     estimator="WLSMV")
@@ -268,6 +279,19 @@ per_sub_results %>%
 ```
 There was no impact on the bisection task (b1) that reflects on comparable current duration on the bisection task. 
 The direct impact of the previous duration was significant negative (b2) when it was the same bisection task, but the net out come (b4) was not significant. Again, the decision carryover was significant positive for the bisection task (b3).
+
+```{r plot REM graphs Bisection}
+fit_bT_preTask1 = sem(model = model_string2, data = bT %>% filter(preTask == 0), 
+                  ordered = c("resp", "preResp"), 
+                  estimator="WLSMV")
+fit_bT_preTask2 = sem(model = model_string2, data = bT %>% filter(preTask == 1),
+                  ordered = c("resp", "preResp"), 
+                  estimator="WLSMV")
+lavaanPlot(model = fit_bT_preTask1,
+           coefs = TRUE)
+lavaanPlot(model = fit_bT_preTask2, coefs = TRUE)
+
+```
 
 ```{r anova}
 library(ez)
