@@ -322,6 +322,63 @@ lmer.compare(
 )
 
 ```
+```{r}
+library("lavaan")
+
+# replace 0.0 with NA in curRpr in data
+data$curRpr[data$curRpr < 0.1] <- NA
+# select curTask == 1, calculate mean durRpr for each participant
+mRepSubs = data %>% filter(curTask == 1) %>% dplyr::group_by(nPar) %>%
+  dplyr::summarize(mDurRpr = mean(curRpr, na.rm = TRUE))
+
+data_e = data %>% left_join(mRepSubs, by = "nPar") %>%
+  mutate(respRP = as.numeric(curRpr - mDurRpr > 0) + 1) # 1 - short, 2 - long, bisection NA
+
+# combine two tasks reponses together
+data_e$resp = ifelse(data_e$curTask == 1, data_e$respRP, data_e$RP)
+data_e$resp = data_e$resp - 1 # 0 - short, 1 - long
+
+# In data, shift preDur one row below as preDur2, and similar for preRespGrp
+data_e$preDur2 <- c(NA, head(data_e$preDur, -1))
+data_e$preResp = c(NA, head(data_e$resp, -1))
+data_e$preResp2 = c(NA, head(data_e$preResp, -1))
+
+bT = data_e %>% filter(curTask == 2 & preTask > 0 & preDur2 > 0 & !is.na(preResp2)) %>% 
+  select(nPar, nB, nT, curDur, preDur, preDur2, preResp, preResp2, resp, curTask, preTask)
+
+# center the variables
+lnM = mean(log(unique(bT$curDur)))
+
+bT$lncurDur <- log(bT$curDur) - lnM
+bT$lnpreDur <- log(bT$preDur) - lnM
+bT$lnpreDur2 <- log(bT$preDur2) - lnM
+```
+```{r}
+# specify the lavaan mmodel
+
+model_string = '
+  # first stage: trial n-1
+  preResp ~ a1*lnpreDur + a2*lnpreDur2 + a3*preResp2
+  
+  # second stage: trial n
+  resp ~ b1*lncurDur + b2*lnpreDur + b3*preResp 
+  
+  # fixed residual variance
+  preResp ~~ 1*preResp
+  resp ~~ 1*resp
+  '
+
+fitRem = sem(model = model_string, 
+             data = bT, 
+             ordered = c('resp', 'preResp'), #binary
+             estimator = 'WLSMV')
+summary(fitRem, fit.measures = TRUE, standardized = TRUE, rsquare = TRUE)
+```
+```{r}
+library(lavaangui)
+plot_lavaan(fitRem)
+```
+
 
 ```{r releval preTask}
 biscData$preTask <- relevel(biscData$preTask, ref="2Bsc")
