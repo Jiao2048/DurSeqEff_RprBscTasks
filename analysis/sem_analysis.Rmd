@@ -1,5 +1,5 @@
 ---
-title: "REM analysis"
+title: "SEM analysis"
 date: 04.06.2025
 output: html_notebook
 ---
@@ -20,7 +20,7 @@ library(semTools)
 library(DiagrammeR)
 
 # load the data
-data = read.csv(paste0("../data/dataAll.csv"))
+data = read.csv("data/dataAll.csv")
 
 # data cleaning
 data[which((data$curRpr>0 & data$curRpr<50)|data$curRpr>=5000),"valid"] = 0 #
@@ -107,7 +107,10 @@ fitSEM_repr <- function(data){
   # it failed
   if(is.null(fit_sub) || !lavInspect(fit_sub, "converged")) {
     return(NULL)
+  } else {
+    print(fitMeasures(fit_sub,c("chisq", "df", "pvalue", "cfi", "rmsea",'gfi','agfi')))
   }
+  
    # Extract parameter estimates of interest:
   pe <- parameterEstimates(fit_sub, standardized = TRUE)
   get_est <- function(lhs_name, rhs_name) {
@@ -123,11 +126,14 @@ fitSEM_repr <- function(data){
     b1 = get_est("lnBias", "lncurDur"),
     b2 = get_est("lnBias", "lnpreDur"),
     b3 = get_est("lnBias", "preResp"),
+    chisq = fitMeasures(fit_sub, "chisq"),
+    df = fitMeasures(fit_sub, "df"),
+    pvalue = fitMeasures(fit_sub, "pvalue"),
     cfi = fitMeasures(fit_sub, "cfi"),
     rmsea = fitMeasures(fit_sub, "rmsea"),
     srmr = fitMeasures(fit_sub, "srmr"),
-    tli = fitMeasures(fit_sub, "tli"),
-    til.scaled = fitMeasures(fit_sub, "tli.scaled"),
+    gfi = fitMeasures(fit_sub, "gfi"),
+    agfi = fitMeasures(fit_sub, "agfi"),
     
   )
   
@@ -144,6 +150,18 @@ sub_reproductions <- rT %>%  group_by(nPar, preTask) %>%  nest() %>%
   unnest(params) %>%  ungroup()
 head(sub_reproductions)
 ```
+```{r goodness of fit Reproduction}
+sub_reproductions %>% group_by(preTask) %>%
+  summarise(n = n(), mean_chisq = mean(chisq, na.rm = TRUE), se_chisq = sd(chisq, na.rm = TRUE)/sqrt(n()),
+            mean_df = mean(df, na.rm = TRUE), se_df = sd(df, na.rm = TRUE)/sqrt(n()),
+            mean_pvalue = mean(pvalue, na.rm = TRUE), se_pvalue = sd(pvalue, na.rm = TRUE)/sqrt(n()),
+            mean_rmsea = mean(rmsea, na.rm = TRUE), se_rmsea = sd(rmsea, na.rm = TRUE)/sqrt(n()),
+            mean_srmr = mean(srmr, na.rm = TRUE), se_srmr = sd(srmr, na.rm = TRUE)/sqrt(n()),
+            mean_gfi = mean(gfi, na.rm = TRUE), se_gfi = sd(gfi, na.rm = TRUE)/sqrt(n()),
+            mean_agfi = mean(agfi, na.rm = TRUE), se_agfi = sd(agfi, na.rm = TRUE)/sqrt(n()))
+
+```
+
 ### Visualize the results
 ```{r plot results Reproduction}
 # calculate the net effect of preDur on the lnBias
@@ -165,6 +183,24 @@ sub_reproductions %>%   # b1, b2, b3, b4 to cti, preDur, preResp, sdi
 ```
 The above figure showes the central tendency effect (b1) was comparable between tasks. The direct impact of previous duration (b2) was significant negative when it was the same task, but the net output is positive (b4). This can explain the literature findigns showing the negative and positive. The direct impact of previous response (b3), the decisional carryover effect, was positive when in the same reproduction task. 
 
+### Net serial dependence effect
+
+We then combine all pathways together as 'net' serial dependence effect, which is the sum of the direct impact of previous duration and the decisional carryover effect.
+
+```{r net serial dependence effect Reproduction}
+sub_reproductions <- sub_reproductions %>%
+  mutate(net = b2 + b3 + a1 * b3) # net effect of preDur on the 
+print(sub_reproductions%>% group_by(preTask) %>% summarise(mean_net = mean(net, na.rm = TRUE), se_net = sd(net, na.rm = TRUE)/sqrt(n())))
+sub_reproductions %>%
+  ggplot(aes(x = preTask, y = net, fill = preTask)) +
+  geom_bar(stat = "summary", fun = "mean", position = position_dodge()) +
+  geom_errorbar(stat = "summary", fun.data = mean_se, width = 0.2, position = position_dodge(0.9)) +
+  labs(x = "Pre Task", y = "Net Serial Dependence Effect", title = "Net Serial Dependence Effect by Pre Task") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+
 ### Statistical tests
 ```{r anova Reproduction}
 library(ez)
@@ -178,7 +214,7 @@ combined_anova <- bind_rows(res_b1, res_b2, res_b3, res_b4) %>%
 print(combined_anova)
 ```
 
-### REM graphs
+### SEM graphs
 
 ```{r REM graphs Reproduction}
 fit_rT_preTask1 = sem(model = model_string1, data = rT %>% filter(preTask == 0), 
@@ -238,12 +274,15 @@ fitSEM_bisc <- function(data){
     b1 = get_est("resp", "lncurDur"),
     b2 = get_est("resp", "lnpreDur"),
     b3 = get_est("resp", "preResp"),
+    chisq = fitMeasures(fit_sub, "chisq"),
+    df = fitMeasures(fit_sub, "df"),
+    pvalue = fitMeasures(fit_sub, "pvalue"),
     cfi = fitMeasures(fit_sub, "cfi"),
     rmsea = fitMeasures(fit_sub, "rmsea"),
     srmr = fitMeasures(fit_sub, "srmr"),
-    tli = fitMeasures(fit_sub, "tli"),
-    til.scaled = fitMeasures(fit_sub, "tli.scaled"),
-    
+    gfi = fitMeasures(fit_sub, "gfi"),
+    agfi = fitMeasures(fit_sub, "agfi"),
+
   )
   
   return(out)
@@ -259,6 +298,17 @@ per_sub_results <- bT %>%
   # unnest the params‐tibble so that each (nPar,preTask) ×→ one row of a1..b6
   unnest(params) %>%
   ungroup()
+```
+
+```{r goodness of fit Bisection}
+per_sub_results %>% group_by(preTask) %>%
+  summarise(n = n(), mean_chisq = mean(chisq, na.rm = TRUE), se_chisq = sd(chisq, na.rm = TRUE)/sqrt(n()),
+            mean_df = mean(df, na.rm = TRUE), se_df = sd(df, na.rm = TRUE)/sqrt(n()),
+            mean_pvalue = mean(pvalue, na.rm = TRUE), se_pvalue = sd(pvalue, na.rm = TRUE)/sqrt(n()),
+            mean_rmsea = mean(rmsea, na.rm = TRUE), se_rmsea = sd(rmsea, na.rm = TRUE)/sqrt(n()),
+            mean_srmr = mean(srmr, na.rm = TRUE), se_srmr = sd(srmr, na.rm = TRUE)/sqrt(n()),
+            mean_gfi = mean(gfi, na.rm = TRUE), se_gfi = sd(gfi, na.rm = TRUE)/sqrt(n()),
+            mean_agfi = mean(agfi, na.rm = TRUE), se_agfi = sd(agfi, na.rm = TRUE)/sqrt(n()))
 ```
 ### Visualize the results
 ```{r plot results Bisection}
@@ -279,6 +329,21 @@ per_sub_results %>%
 ```
 There was no impact on the bisection task (b1) that reflects on comparable current duration on the bisection task. 
 The direct impact of the previous duration was significant negative (b2) when it was the same bisection task, but the net out come (b4) was not significant. Again, the decision carryover was significant positive for the bisection task (b3).
+
+### Net serial dependence effect Bisection
+We then combine all pathways together as 'net' serial dependence effect, which is the sum of the direct impact of previous duration and the decisional carryover effect.
+```{r net serial dependence effect Bisection}
+per_sub_results <- per_sub_results %>%
+  mutate(net = b2 + b3 + a1 * b3) # net effect of serial dependence
+print(per_sub_results %>% group_by(preTask) %>% summarise(mean_net = mean(net, na.rm = TRUE), se_net = sd(net, na.rm = TRUE)/sqrt(n())))
+per_sub_results %>%
+  ggplot(aes(x = preTask, y = net, fill = preTask)) +
+  geom_bar(stat = "summary", fun = "mean", position = position_dodge()) +
+  geom_errorbar(stat = "summary", fun.data = mean_se, width = 0.2, position = position_dodge(0.9)) +
+  labs(x = "Pre Task", y = "Net Serial Dependence Effect", title = "Net Serial Dependence Effect by Pre Task") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
 
 ```{r plot REM graphs Bisection}
 fit_bT_preTask1 = sem(model = model_string2, data = bT %>% filter(preTask == 0), 
